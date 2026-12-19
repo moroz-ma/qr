@@ -1,4 +1,3 @@
-# Принудительное исправление кодировки UTF-8 без BOM для PowerShell 5.1
 if ($PSVersionTable.PSVersion.Major -lt 6 -and "тест" -ne [System.Text.Encoding]::UTF8.GetString([System.Text.Encoding]::Default.GetBytes("тест"))) {
     $wc = New-Object System.Net.WebClient
     $wc.Encoding = [System.Text.Encoding]::UTF8
