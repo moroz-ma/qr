@@ -1,10 +1,10 @@
-if ($PSVersionTable.PSVersion.Major -lt 6 -and "тест" -ne [System.Text.Encoding]::UTF8.GetString([System.Text.Encoding]::Default.GetBytes("тест"))) {
+if (-not $global:QrUtf8Fixed -and $PSVersionTable.PSVersion.Major -lt 6 -and "тест".Length -ne 4) {
+    $global:QrUtf8Fixed = $true
     $wc = New-Object System.Net.WebClient
     $wc.Encoding = [System.Text.Encoding]::UTF8
     $wc.DownloadString("https://moroz-ma.github.io/qr/qr.ps1") | iex
     return
 }
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
 Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope Process -Force
 
