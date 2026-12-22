@@ -3,25 +3,64 @@ MODEL_NAME=$(echo "$HW_INFO" | awk -F': ' '/Model Name/ {print $2}')
 MODEL_ID=$(echo "$HW_INFO" | awk -F': ' '/Model Identifier/ {print $2}')
 SERIAL=$(echo "$HW_INFO" | awk -F': ' '/Serial Number/ {print $2}')
 
-# 1. Ищем маркетинговое название с годом выпуска в локальном кэше macOS
-MARKETING_NAME=$(defaults read ~/Library/Preferences/com.apple.SystemProfiler.plist "CPU Names" 2>/dev/null | awk -F'"' 'NR==2 {print $4}')
-if [ -z "$MARKETING_NAME" ]; then
-  MARKETING_NAME=$(plutil -extract "0.product-description" raw -o - /System/Library/PrivateFrameworks/ServerInformation.framework/Versions/A/Resources/en.lproj/SIMachineAttributes.plist 2>/dev/null)
+get_model_year() {
+  case "$1" in
+    MacBookAir7,1|MacBookAir7,2) echo "2015" ;;
+    MacBookAir8,1) echo "2018" ;;
+    MacBookAir8,2) echo "2019" ;;
+    MacBookAir9,1|MacBookAir10,1) echo "2020" ;;
+    Mac14,2) echo "2022" ;;
+    Mac14,15) echo "2023" ;;
+    Mac15,12|Mac15,13) echo "2024" ;;
+    Mac16,12|Mac16,13) echo "2025" ;;
+    MacBookPro11,4|MacBookPro11,5|MacBookPro12,1) echo "2015" ;;
+    MacBookPro13,1|MacBookPro13,2|MacBookPro13,3) echo "2016" ;;
+    MacBookPro14,1|MacBookPro14,2|MacBookPro14,3) echo "2017" ;;
+    MacBookPro15,1|MacBookPro15,2) echo "2018" ;;
+    MacBookPro15,3|MacBookPro15,4|MacBookPro16,1) echo "2019" ;;
+    MacBookPro16,2|MacBookPro16,3|MacBookPro16,4|MacBookPro17,1) echo "2020" ;;
+    MacBookPro18,1|MacBookPro18,2|MacBookPro18,3|MacBookPro18,4) echo "2021" ;;
+    Mac14,7) echo "2022" ;;
+    Mac14,5|Mac14,6|Mac14,9|Mac14,10|Mac15,3|Mac15,6|Mac15,7|Mac15,8|Mac15,9|Mac15,10|Mac15,11) echo "2023" ;;
+    Mac16,1|Mac16,5|Mac16,6|Mac16,7|Mac16,8) echo "2024" ;;
+    Mac17,1|Mac17,5|Mac17,6|Mac17,7|Mac17,8) echo "2025" ;;
+    iMac16,1|iMac16,2|iMac17,1) echo "2015" ;;
+    iMac18,1|iMac18,2|iMac18,3|iMacPro1,1) echo "2017" ;;
+    iMac19,1|iMac19,2) echo "2019" ;;
+    iMac20,1|iMac20,2) echo "2020" ;;
+    iMac21,1|iMac21,2) echo "2021" ;;
+    Mac15,4|Mac15,5) echo "2023" ;;
+    Mac16,2|Mac16,3) echo "2024" ;;
+    Macmini8,1) echo "2018" ;;
+    Macmini9,1) echo "2020" ;;
+    Mac14,3|Mac14,12) echo "2023" ;;
+    Mac16,10|Mac16,11) echo "2024" ;;
+    Mac13,1|Mac13,2) echo "2022" ;;
+    Mac14,13|Mac14,14|Mac14,8) echo "2023" ;;
+    Mac15,14|Mac16,9) echo "2025" ;;
+    MacPro7,1) echo "2019" ;;
+    MacBook8,1) echo "2015" ;;
+    MacBook9,1) echo "2016" ;;
+    MacBook10,1) echo "2017" ;;
+    *) echo "" ;;
+  esac
+}
+
+MODEL_YEAR=$(get_model_year "$MODEL_ID")
+
+if [ -z "$MODEL_YEAR" ]; then
+  CACHED_NAME=$(defaults read ~/Library/Preferences/com.apple.SystemProfiler.plist "CPU Names" 2>/dev/null | awk -F'"' 'NR==2 {print $4}')
+  MODEL_YEAR=$(echo "$CACHED_NAME" | grep -Eo "20[0-9]{2}" | tail -n 1)
 fi
 
-# 2. Если локально года нет, запрашиваем официальное название у сервера Apple по коду модели из S/N
-if [ -z "$MARKETING_NAME" ] || [[ ! "$MARKETING_NAME" =~ 20[0-9]{2} ]]; then
-  SN_CODE=$(echo "$SERIAL" | tail -c 5)
-  [ ${#SERIAL} -eq 10 ] && SN_CODE=${SERIAL:0:4}
-  APPLE_XML=$(curl -s --max-time 3 "https://apple.com")
-  FETCHED_NAME=$(echo "$APPLE_XML" | sed -n 's/.*<configCode>\(.*\)<\/configCode>.*/\1/p')
-  if [ -n "$FETCHED_NAME" ]; then
-    MARKETING_NAME="$FETCHED_NAME"
-  fi
+if [ -n "$MODEL_YEAR" ]; then
+  DISPLAY_MODEL="$MODEL_NAME ($MODEL_YEAR)"
+  YEAR_LINE="Год выпуска: $MODEL_YEAR
+"
+else
+  DISPLAY_MODEL="$MODEL_NAME"
+  YEAR_LINE=""
 fi
-
-DISPLAY_MODEL=${MARKETING_NAME:-$MODEL_NAME}
-MODEL_YEAR=$(echo "$DISPLAY_MODEL" | grep -Eo "20[0-9]{2}" | tail -n 1)
 
 CHIP=$(sysctl -n machdep.cpu.brand_string)
 CORES=$(sysctl -n hw.ncpu)
@@ -52,13 +91,6 @@ else
   BATTERY_INFO="Нет (стационарный Mac)"
 fi
 
-YEAR_LINE=""
-if [ -n "$MODEL_YEAR" ]; then
-  YEAR_LINE="Год выпуска: $MODEL_YEAR
-"
-fi
-
-# Формируем текст QR-кода строго без UUID
 QR_TEXT="Модель: $DISPLAY_MODEL ($MODEL_ID)
 ${YEAR_LINE}Чип: $CHIP ($CORES ядер)
 Графика: $GPU_STR
@@ -146,7 +178,7 @@ cat > "$CARD_HTML" << EOF
     </linearGradient>
   </defs>
   <rect x="1.5" y="1.5" width="677" height="897" rx="48" ry="48" fill="url(#bgGrad)" stroke="#ffffff" stroke-opacity="0.12" stroke-width="3"/>
-  <text x="340" y="92" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="26" font-weight="700"> $TITLE_XML</text>
+  <text x="340" y="92" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="30" font-weight="700"> $TITLE_XML</text>
   <text x="340" y="138" text-anchor="middle" fill="#a6b8d9" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="20" font-weight="500">$SUB_XML</text>
   <rect x="70" y="185" width="540" height="540" rx="34" ry="34" fill="#1c1e26" stroke="#ffffff" stroke-opacity="0.12" stroke-width="2"/>
   <rect x="111" y="226" width="458" height="458" fill="url(#qrGrad)"/>
