@@ -1,10 +1,17 @@
 HW_INFO=$(system_profiler SPHardwareDataType)
 MODEL_NAME=$(echo "$HW_INFO" | awk -F': ' '/Model Name/ {print $2}')
 MODEL_ID=$(echo "$HW_INFO" | awk -F': ' '/Model Identifier/ {print $2}')
+
+# Получаем маркетинговое название с годом выпуска из системного кэша macOS
+MARKETING_NAME=$(plutil -extract "0.product-description" raw -o - /System/Library/PrivateFrameworks/ServerInformation.framework/Versions/A/Resources/en.lproj/SIMachineAttributes.plist 2>/dev/null)
+if [ -z "$MARKETING_NAME" ]; then
+  MARKETING_NAME=$(defaults read ~/Library/Preferences/com.apple.SystemProfiler.plist "CPU Names" 2>/dev/null | awk -F'"' 'NR==2 {print $4}')
+fi
+DISPLAY_MODEL=${MARKETING_NAME:-$MODEL_NAME}
+
 CHIP=$(sysctl -n machdep.cpu.brand_string)
 CORES=$(sysctl -n hw.ncpu)
 SERIAL=$(echo "$HW_INFO" | awk -F': ' '/Serial Number/ {print $2}')
-UUID=$(echo "$HW_INFO" | awk -F': ' '/Hardware UUID/ {print $2}')
 
 GPU_INFO=$(system_profiler SPDisplaysDataType)
 GPU_NAME=$(echo "$GPU_INFO" | awk -F': ' '/Chipset Model/ {print $2}' | head -n 1)
@@ -15,7 +22,6 @@ else
   GPU_STR="$GPU_NAME"
 fi
 
-# Получаем разрешение основного экрана (например, 3024 x 1964)
 SCREEN_RES=$(echo "$GPU_INFO" | awk -F': ' '/Resolution/ {print $2}' | head -n 1 | awk '{print $1 "x" $3}')
 SCREEN_RES=${SCREEN_RES:-"н/д"}
 
@@ -33,15 +39,14 @@ else
   BATTERY_INFO="Нет (стационарный Mac)"
 fi
 
-QR_TEXT="Модель: $MODEL_NAME ($MODEL_ID)
+QR_TEXT="Модель: $DISPLAY_MODEL ($MODEL_ID)
 Чип: $CHIP ($CORES ядер)
 Графика: $GPU_STR
 Экран: $SCREEN_RES
 ОЗУ: ${RAM_GB} ГБ
 Диск: $DISK_INFO
 Батарея: $BATTERY_INFO
-Serial: $SERIAL
-UUID: $UUID"
+Serial: $SERIAL"
 
 SUBTITLE="$CHIP • ${RAM_GB} ГБ • $SCREEN_RES"
 FOOTER="S/N: $SERIAL"
@@ -85,7 +90,7 @@ esc_xml() {
   printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g'
 }
 
-TITLE_XML=$(esc_xml "$MODEL_NAME")
+TITLE_XML=$(esc_xml "$DISPLAY_MODEL")
 SUB_XML=$(esc_xml "$SUBTITLE")
 FOOTER_XML=$(esc_xml "$FOOTER")
 
@@ -119,7 +124,7 @@ cat > "$CARD_HTML" << EOF
     </linearGradient>
   </defs>
   <rect x="1.5" y="1.5" width="677" height="897" rx="48" ry="48" fill="url(#bgGrad)" stroke="#ffffff" stroke-opacity="0.12" stroke-width="3"/>
-  <text x="340" y="92" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="34" font-weight="700"> $TITLE_XML</text>
+  <text x="340" y="92" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="28" font-weight="700"> $TITLE_XML</text>
   <text x="340" y="138" text-anchor="middle" fill="#a6b8d9" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="20" font-weight="500">$SUB_XML</text>
   <rect x="70" y="185" width="540" height="540" rx="34" ry="34" fill="#1c1e26" stroke="#ffffff" stroke-opacity="0.12" stroke-width="2"/>
   <rect x="111" y="226" width="458" height="458" fill="url(#qrGrad)"/>
