@@ -1,17 +1,30 @@
 HW_INFO=$(system_profiler SPHardwareDataType)
 MODEL_NAME=$(echo "$HW_INFO" | awk -F': ' '/Model Name/ {print $2}')
 MODEL_ID=$(echo "$HW_INFO" | awk -F': ' '/Model Identifier/ {print $2}')
+SERIAL=$(echo "$HW_INFO" | awk -F': ' '/Serial Number/ {print $2}')
 
-# Получаем маркетинговое название с годом выпуска из системного кэша macOS
-MARKETING_NAME=$(plutil -extract "0.product-description" raw -o - /System/Library/PrivateFrameworks/ServerInformation.framework/Versions/A/Resources/en.lproj/SIMachineAttributes.plist 2>/dev/null)
+# 1. Ищем маркетинговое название с годом выпуска в локальном кэше macOS
+MARKETING_NAME=$(defaults read ~/Library/Preferences/com.apple.SystemProfiler.plist "CPU Names" 2>/dev/null | awk -F'"' 'NR==2 {print $4}')
 if [ -z "$MARKETING_NAME" ]; then
-  MARKETING_NAME=$(defaults read ~/Library/Preferences/com.apple.SystemProfiler.plist "CPU Names" 2>/dev/null | awk -F'"' 'NR==2 {print $4}')
+  MARKETING_NAME=$(plutil -extract "0.product-description" raw -o - /System/Library/PrivateFrameworks/ServerInformation.framework/Versions/A/Resources/en.lproj/SIMachineAttributes.plist 2>/dev/null)
 fi
+
+# 2. Если локально года нет, запрашиваем официальное название у сервера Apple по коду модели из S/N
+if [ -z "$MARKETING_NAME" ] || [[ ! "$MARKETING_NAME" =~ 20[0-9]{2} ]]; then
+  SN_CODE=$(echo "$SERIAL" | tail -c 5)
+  [ ${#SERIAL} -eq 10 ] && SN_CODE=${SERIAL:0:4}
+  APPLE_XML=$(curl -s --max-time 3 "https://apple.com")
+  FETCHED_NAME=$(echo "$APPLE_XML" | sed -n 's/.*<configCode>\(.*\)<\/configCode>.*/\1/p')
+  if [ -n "$FETCHED_NAME" ]; then
+    MARKETING_NAME="$FETCHED_NAME"
+  fi
+fi
+
 DISPLAY_MODEL=${MARKETING_NAME:-$MODEL_NAME}
+MODEL_YEAR=$(echo "$DISPLAY_MODEL" | grep -Eo "20[0-9]{2}" | tail -n 1)
 
 CHIP=$(sysctl -n machdep.cpu.brand_string)
 CORES=$(sysctl -n hw.ncpu)
-SERIAL=$(echo "$HW_INFO" | awk -F': ' '/Serial Number/ {print $2}')
 
 GPU_INFO=$(system_profiler SPDisplaysDataType)
 GPU_NAME=$(echo "$GPU_INFO" | awk -F': ' '/Chipset Model/ {print $2}' | head -n 1)
@@ -39,8 +52,15 @@ else
   BATTERY_INFO="Нет (стационарный Mac)"
 fi
 
+YEAR_LINE=""
+if [ -n "$MODEL_YEAR" ]; then
+  YEAR_LINE="Год выпуска: $MODEL_YEAR
+"
+fi
+
+# Формируем текст QR-кода строго без UUID
 QR_TEXT="Модель: $DISPLAY_MODEL ($MODEL_ID)
-Чип: $CHIP ($CORES ядер)
+${YEAR_LINE}Чип: $CHIP ($CORES ядер)
 Графика: $GPU_STR
 Экран: $SCREEN_RES
 ОЗУ: ${RAM_GB} ГБ
@@ -51,6 +71,8 @@ Serial: $SERIAL"
 SUBTITLE="$CHIP • ${RAM_GB} ГБ • $SCREEN_RES"
 FOOTER="S/N: $SERIAL"
 OUTPUT_PATH="$HOME/Desktop/mac_hardware_card.png"
+rm -f "$OUTPUT_PATH"
+
 TMP_DIR=$(mktemp -d)
 QR_PNG="$TMP_DIR/qr.png"
 CARD_HTML="$TMP_DIR/card.html"
@@ -124,7 +146,7 @@ cat > "$CARD_HTML" << EOF
     </linearGradient>
   </defs>
   <rect x="1.5" y="1.5" width="677" height="897" rx="48" ry="48" fill="url(#bgGrad)" stroke="#ffffff" stroke-opacity="0.12" stroke-width="3"/>
-  <text x="340" y="92" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="28" font-weight="700"> $TITLE_XML</text>
+  <text x="340" y="92" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="26" font-weight="700"> $TITLE_XML</text>
   <text x="340" y="138" text-anchor="middle" fill="#a6b8d9" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="20" font-weight="500">$SUB_XML</text>
   <rect x="70" y="185" width="540" height="540" rx="34" ry="34" fill="#1c1e26" stroke="#ffffff" stroke-opacity="0.12" stroke-width="2"/>
   <rect x="111" y="226" width="458" height="458" fill="url(#qrGrad)"/>
@@ -182,7 +204,10 @@ EOF
 rm -rf "$TMP_DIR"
 
 if [ -f "$OUTPUT_PATH" ]; then
-  echo "Карточка создана: $OUTPUT_PATH"
+  echo "--- Содержимое QR-кода ---"
+  echo "$QR_TEXT"
+  echo "--------------------------"
+  echo "Карточка обновлена: $OUTPUT_PATH"
   open "$OUTPUT_PATH"
 else
   echo "Ошибка при создании карточки."
