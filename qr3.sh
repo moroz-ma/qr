@@ -253,3 +253,35 @@ function run(argv) {
   webView.loadFileURLAllowingReadAccessToURL(fileURL, dirURL);
   var runLoop = $.NSRunLoop.currentRunLoop;
   var deadline = $.NSDate.dateWithTimeIntervalSinceNow(0.8);
+while (webView.isLoading || $.NSDate.date.compare(deadline) == $.NSOrderedAscending) {
+runLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.05));
+}
+var snapConfig = $.WKSnapshotConfiguration.alloc.init;
+snapConfig.rect = frame;
+var done = false;
+webView.takeSnapshotWithConfigurationCompletionHandler(snapConfig, function(image, error) {
+if (image) {
+var tiff = image.TIFFRepresentation;
+var rep = $.NSBitmapImageRep.imageRepWithData(tiff);
+var emptyDict = $.NSMutableDictionary.alloc.init;
+var png = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, emptyDict);
+png.writeToFileAtomically($(outPath), true);
+}
+done = true;
+});
+var snapDeadline = $.NSDate.dateWithTimeIntervalSinceNow(3.0);
+while (!done && $.NSDate.date.compare(snapDeadline) == $.NSOrderedAscending) {
+runLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.05));
+}
+}
+EOF
+rm -rf "$TMP_DIR"
+if [ -f "$OUTPUT_PATH" ]; then
+echo "--- Содержимое QR-кода ---"
+echo "$QR_TEXT"
+echo "--------------------------"
+echo "Карточка обновлена: $OUTPUT_PATH"
+open "$OUTPUT_PATH"
+else
+echo "Ошибка при создании карточки."
+fi
